@@ -30,22 +30,22 @@ class ThemeProvider extends ChangeNotifier {
 }
 
 class SignalColors {
-  static const blue = Color(0xFF2AABEE);
-  static const blueDeep = Color(0xFF229ED9);
-  static const darkBg = Color(0xFF0E1621);
-  static const darkPanel = Color(0xFF17212B);
-  static const darkBar = Color(0xFF17212B);
-  static const bubbleMine = Color(0xFF2B5278);
-  static const bubbleOther = Color(0xFF182533);
-  static const text = Color(0xFFE4ECF2);
-  static const muted = Color(0xFF8B9BA8);
-  static const lightBg = Color(0xFFF3F8FC);
-  static const lightPanel = Color(0xFFFFFFFF);
-  static const lightBubbleMine = Color(0xFFD7F0FF);
-  static const lightBubbleOther = Color(0xFFFFFFFF);
-  static const lightText = Color(0xFF173042);
-  static const lightMuted = Color(0xFF6E8294);
-  static const lightBar = Color(0xFF2AABEE);
+  static const blue = Color(0xFF00FF41);
+  static const blueDeep = Color(0xFF00C853);
+  static const darkBg = Color(0xFF050505);
+  static const darkPanel = Color(0xFF0C0F0C);
+  static const darkBar = Color(0xFF080808);
+  static const bubbleMine = Color(0xFF102616);
+  static const bubbleOther = Color(0xFF141414);
+  static const text = Color(0xFFD7FFE0);
+  static const muted = Color(0xFF6B8F71);
+  static const lightBg = Color(0xFF071007);
+  static const lightPanel = Color(0xFF101610);
+  static const lightBubbleMine = Color(0xFF16301C);
+  static const lightBubbleOther = Color(0xFF121212);
+  static const lightText = Color(0xFFD7FFE0);
+  static const lightMuted = Color(0xFF6B8F71);
+  static const lightBar = Color(0xFF050505);
 }
 
 class MyApp extends StatelessWidget {

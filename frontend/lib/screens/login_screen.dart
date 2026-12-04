@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../main.dart';
 import '../widgets/signal_mark.dart';
 import '../widgets/signal_toast.dart';
+import '../widgets/raid_fx.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -52,105 +53,65 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF07131C), Color(0xFF102433), Color(0xFF0B1A26)],
-          ),
-        ),
-        child: Stack(
-          children: [
-            const Positioned(top: -90, right: -70, child: _Blob(size: 260, color: Color(0x442AABEE))),
-            const Positioned(bottom: -80, left: -60, child: _Blob(size: 220, color: Color(0x33229ED9))),
-            const Positioned(top: 120, left: -30, child: _Blob(size: 90, color: Color(0x227AD7FF))),
-            Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    const SignalMark(size: 168)
-                        .animate()
-                        .fadeIn(duration: 500.ms)
-                        .scale(begin: const Offset(0.7, 0.7), duration: 700.ms, curve: Curves.easeOutBack),
-                    const SizedBox(height: 8),
-                    AnimatedTextKit(
-                      animatedTexts: [
-                        TypewriterAnimatedText(
-                          'سیگنال',
-                          textStyle: const TextStyle(
-                            fontSize: 42,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 1.4,
-                          ),
-                          speed: const Duration(milliseconds: 110),
+      backgroundColor: const Color(0xFF050505),
+      body: RaidBackdrop(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const Text('> RAID // SIGNAL NODE', style: TextStyle(color: SignalColors.blue, letterSpacing: 3, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
+                const GlitchText('سیگنال'),
+                const SizedBox(height: 6),
+                const Text('internal messenger  ·  encrypted channel', style: TextStyle(color: SignalColors.muted, fontSize: 13)),
+                const SizedBox(height: 28),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC050505),
+                    border: Border.all(color: SignalColors.blue.withOpacity(0.7)),
+                    boxShadow: [BoxShadow(color: SignalColors.blue.withOpacity(0.25), blurRadius: 24)],
+                  ),
+                  child: Column(
+                    children: [
+                      _buildTextField(_usernameController, 'username', Icons.terminal),
+                      const SizedBox(height: 12),
+                      _buildTextField(_passwordController, 'password', Icons.lock_outline, obscure: true),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        StatusCard(
+                          title: _error!,
+                          body: _error == 'حساب بسته شده'
+                              ? 'ادمین دسترسی این حساب را بسته است.'
+                              : 'نام کاربری یا رمز را دوباره بررسی کن.',
+                          kind: _error == 'حساب بسته شده' ? ToastKind.danger : ToastKind.warning,
                         ),
                       ],
-                      totalRepeatCount: 1,
-                    ),
-                    const SizedBox(height: 6),
-                    const Text('پیام‌رسان داخلی', style: TextStyle(color: SignalColors.muted, fontSize: 15))
-                        .animate()
-                        .fadeIn(delay: 350.ms)
-                        .slideY(begin: 0.3),
-                    const SizedBox(height: 28),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.05),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: Colors.white.withOpacity(0.08)),
-                        boxShadow: [
-                          BoxShadow(color: SignalColors.blue.withOpacity(0.12), blurRadius: 30, offset: const Offset(0, 12)),
-                        ],
-                      ),
-                      child: Column(
-                        children: [
-                          _buildTextField(_usernameController, 'نام کاربری', Icons.person_outline),
-                          const SizedBox(height: 12),
-                          _buildTextField(_passwordController, 'رمز عبور', Icons.lock_outline, obscure: true),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            StatusCard(
-                              title: _error!,
-                              body: _error == 'حساب بسته شده'
-                                  ? 'ادمین دسترسی این حساب را بسته است.'
-                                  : 'نام کاربری یا رمز را دوباره بررسی کن.',
-                              kind: _error == 'حساب بسته شده' ? ToastKind.danger : ToastKind.warning,
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: _loading ? null : _login,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: SignalColors.blue,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 15),
-                                elevation: 10,
-                                shadowColor: SignalColors.blue.withOpacity(0.55),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                              child: _loading
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
-                                    )
-                                  : const Text('ورود', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                            ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: _loading ? null : _login,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: SignalColors.blue,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 15),
+                            elevation: 12,
+                            shadowColor: SignalColors.blue.withOpacity(0.7),
+                            shape: const RoundedRectangleBorder(),
                           ),
-                        ],
+                          child: _loading
+                              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                              : const Text('ENTER NODE', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.4)),
+                        ),
                       ),
-                    ).animate().fadeIn(delay: 250.ms).slideY(begin: 0.18),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -160,33 +121,16 @@ class _LoginScreenState extends State<LoginScreen> {
     return TextField(
       controller: controller,
       obscureText: obscure,
-      style: const TextStyle(color: Colors.white),
+      style: const TextStyle(color: SignalColors.blue, fontWeight: FontWeight.w700),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: const TextStyle(color: SignalColors.muted),
         prefixIcon: Icon(icon, color: SignalColors.blue),
         filled: true,
-        fillColor: const Color(0xFF0E1C28),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+        fillColor: const Color(0xFF080808),
+        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: SignalColors.blue.withOpacity(0.35))),
+        focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: SignalColors.blue, width: 1.4)),
       ),
     );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _Blob({required this.size, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-    )
-        .animate(onPlay: (c) => c.repeat(reverse: true))
-        .scale(begin: const Offset(0.8, 0.8), end: const Offset(1.18, 1.18), duration: 2600.ms)
-        .fade(begin: 0.35, end: 1, duration: 2600.ms);
   }
 }

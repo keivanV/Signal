@@ -15,6 +15,7 @@ import 'tickets_screen.dart';
 import '../widgets/police_bot.dart';
 import '../widgets/name_badge.dart';
 import '../widgets/signal_toast.dart';
+import '../widgets/raid_fx.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -349,15 +350,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final themeProvider = Provider.of<ThemeProvider>(context);
     final isDark = themeProvider.isDark;
 
-    return DefaultTabController(
+    return RaidBackdrop(
+      child: DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: isDark ? SignalColors.darkBg : SignalColors.lightBg,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: isDark ? SignalColors.darkBar : SignalColors.blue,
-          foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: Colors.white),
-          title: const Text('سیگنال', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white)),
+          backgroundColor: const Color(0xEE050505),
+          foregroundColor: SignalColors.blue,
+          title: const GlitchText('سیگنال', size: 22),
           actions: [
             IconButton(
               tooltip: 'تم',
@@ -387,15 +388,14 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
           bottom: const TabBar(
-            indicatorColor: Colors.white,
+            indicatorColor: SignalColors.blue,
             indicatorWeight: 3,
-            labelColor: Colors.white,
-            unselectedLabelColor: Color(0xE6FFFFFF),
-            labelStyle: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
-            unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w600, color: Color(0xE6FFFFFF)),
+            labelColor: SignalColors.blue,
+            unselectedLabelColor: SignalColors.muted,
+            labelStyle: TextStyle(fontWeight: FontWeight.w800),
             tabs: [
-              Tab(text: 'چت‌ها'),
-              Tab(text: 'گروه‌ها'),
+              Tab(text: 'CHATS'),
+              Tab(text: 'GROUPS'),
             ],
           ),
         ),
@@ -539,6 +539,7 @@ class _HomeScreenState extends State<HomeScreen> {
             .animate(onPlay: (c) => c.repeat(reverse: true))
             .scale(begin: const Offset(1, 1), end: const Offset(1.05, 1.05), duration: 1400.ms),
       ),
+    ),
     );
   }
 }
@@ -574,14 +575,13 @@ class _ChatTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Material(
-        color: dark ? Colors.white.withOpacity(0.03) : Colors.white,
-        elevation: dark ? 0 : 1.5,
-        shadowColor: SignalColors.blue.withOpacity(0.18),
-        borderRadius: BorderRadius.circular(16),
+        color: const Color(0xCC050505),
+        elevation: 0,
+        borderRadius: BorderRadius.circular(4),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
           onTap: onTap,
-          child: Padding(
+          child: Container(
+            decoration: BoxDecoration(border: Border.all(color: SignalColors.blue.withOpacity(0.28))),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             child: Row(
               children: [
@@ -590,13 +590,7 @@ class _ChatTile extends StatelessWidget {
                   height: 52,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: bot
-                          ? const [Color(0xFFFFB020), Color(0xFFE85D04)]
-                          : group
-                              ? const [Color(0xFF5B8DEF), Color(0xFF2AABEE)]
-                              : const [Color(0xFF5CC8FF), Color(0xFF1B7FBF)],
-                    ),
+                    gradient: const LinearGradient(colors: [Color(0xFF00FF41), Color(0xFF007A22)]),
                     boxShadow: [
                       BoxShadow(
                         color: SignalColors.blue.withOpacity(0.28),
@@ -610,7 +604,7 @@ class _ChatTile extends StatelessWidget {
                       ? const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 28)
                       : Text(
                           letter,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20),
+                          style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 20),
                         ),
                 ),
                 const SizedBox(width: 12),
@@ -659,10 +653,10 @@ class _Badge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: const Color(0xFF2AABEE),
+        color: const Color(0xFF00FF41),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+      child: Text(text, style: const TextStyle(color: Colors.black, fontSize: 12, fontWeight: FontWeight.w800)),
     );
   }
 }
