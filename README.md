@@ -1,40 +1,204 @@
-<<<<<<< HEAD
-# پیام‌رسان جذاب و امن داخلی ایران
+# Signal
 
-اپلیکیشن پیام‌رسان کامل با طراحی زیبا، تم تیره/روشن، گروه‌ها، نوتیفیکیشن پایه و امنیت بالا برای سرور داخلی.
+**A private, realtime messenger for closed networks.**
 
-## امکانات جدید
-- **گروه‌ها**: ساخت گروه، چت گروهی real-time
-- **تم روشن/تیره**: دکمه تغییر تم در صفحه اصلی
-- **امنیت بالاتر**: Helmet، Rate Limit، bcrypt قوی‌تر، اعتبارسنجی ورودی، رمز حداقل ۸ کاراکتر، CORS قابل تنظیم
-- **نوتیفیکیشن**: پشتیبانی پایه (می‌توانید flutter_local_notifications را کامل کنید برای نوتیف سیستم)
-- چت خصوصی + گروهی، ایموجی، فایل، پنل ادمین، خروجی JSON کامل (کاربران + پیام‌ها + گروه‌ها)
+Signal is an internal chat system with a Flutter client and a Node.js backend. Accounts are issued by an administrator. Messages move in realtime, files transfer fast, and message text is encrypted before it is written to the database.
 
-## راه‌اندازی
+<p align="center">
+  <img src="https://img.shields.io/badge/client-Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
+  <img src="https://img.shields.io/badge/server-Node.js-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js" />
+  <img src="https://img.shields.io/badge/database-MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white" alt="MongoDB" />
+  <img src="https://img.shields.io/badge/realtime-Socket.IO-010101?style=for-the-badge&logo=socket.io&logoColor=white" alt="Socket.IO" />
+  <img src="https://img.shields.io/badge/crypto-AES--256--GCM-111111?style=for-the-badge" alt="AES-256-GCM" />
+</p>
 
-### بک‌اند
+---
+
+## Why Signal
+
+Most messengers assume anyone can sign up. Signal does the opposite.
+
+- Only an administrator can create an account.
+- Usernames are unique.
+- There is no public registration.
+- The admin can watch, audit, broadcast, and revoke access.
+- Message bodies are sealed at rest, so a raw database dump is not readable text.
+
+It is built for a private network: a team, an office, or an intranet where membership should be deliberate.
+
+---
+
+## Features
+
+### Conversations
+
+- Private chats and group chats
+- Realtime delivery over Socket.IO, with polling as a fallback
+- Reply to any message, in private chats, groups, and tickets
+- Emoji picker
+- Read receipts: one tick when sent, two blue ticks when the other side has read it
+- Unread badges on each chat, plus desktop and in-app notifications
+- Typing awareness in monitored rooms
+- Per-chat accent color, code-editor atmosphere, and a shaking Signal mark
+
+### Files
+
+- Send files from the chat composer
+- Parallel range downloads so large files use several HTTP chunks at once
+- Animated upload and download overlays, with a clear finished state
+- Admin can download files while watching a conversation, without marking them read
+
+### Support desk
+
+- A pinned support bot at the top of the home screen
+- Users open a ticket by chatting with the bot
+- The administrator answers from a ticket inbox
+- The bot uses a dedicated avatar
+
+### Admin console
+
+| Area | What the admin can do |
+| --- | --- |
+| Accounts | Create username and password. Users cannot register themselves. |
+| Access | Enable or disable an account, and allow or deny messaging, files, and group creation. Reset a password. |
+| Badges | Grant or remove a blue tick. Attach a custom tag, including `scammer`. |
+| Broadcast | Send an official message to every user, in a distinct admin template. |
+| Live watch | See who is talking to whom and open the room silently. Watching does not set the second tick. |
+| History | Open any user's full timeline: private chats, groups, files, and tickets, from the first message. |
+| Export | Download users, messages, and groups as JSON. |
+
+The administrator account is seeded by the server. Keep those credentials out of the repository.
+
+---
+
+## Security
+
+Signal is designed as a controlled internal system, not as a public anonymous messenger.
+
+### Encryption at rest
+
+Message content, file names, and reply text are encrypted with **AES-256-GCM** before they are stored in MongoDB.
+
+- Each value gets a random 12-byte IV and an authentication tag.
+- Stored fields look like `enc1:<iv>:<tag>:<ciphertext>`.
+- The key lives in `backend/.message-key`, or in `MESSAGE_KEY` if you set it.
+- The server decrypts only when an authorized client or the admin console requests the data.
+
+This is **encryption at rest**. It protects the database. It is not end-to-end encryption: the server can still read messages in order to deliver them and to power the admin tools.
+
+### Access control
+
+- No open signup. An account exists only after an admin creates it.
+- Passwords are hashed with bcrypt before storage.
+- Login returns a JWT. Protected routes require that token.
+- Admin routes require an admin token.
+- Disabled accounts cannot log in.
+- A user without message, file, or group permission is rejected by the API and by the socket layer.
+
+### Transport and abuse limits
+
+- Helmet sets baseline HTTP security headers.
+- A rate limiter guards the API.
+- CORS can be locked to your own origin.
+- Uploaded file names are sanitized, and downloads require authentication.
+- The message key file should be mode `0600` and must never be committed.
+
+### What is not encrypted
+
+Sender, recipient, timestamps, and the file bytes on disk are not sealed by the message cipher. Treat the server, the key file, and the uploads folder as sensitive.
+
+---
+
+## Stack
+
+| Layer | Technology |
+| --- | --- |
+| Client | Flutter, desktop and Android |
+| Server | Node.js, Express |
+| Realtime | Socket.IO |
+| Database | MongoDB, Mongoose |
+| Auth | JWT, bcrypt |
+| Files | Multer, HTTP Range downloads |
+| Crypto | Node `crypto`, AES-256-GCM |
+
+---
+
+## Project layout
+
+```text
+signal/
+├── frontend/          Flutter app
+│   ├── lib/
+│   └── android-icons/ launcher icons
+└── backend/
+    ├── server.js
+    ├── routes/
+    ├── models/
+    ├── utils/crypto.js
+    └── uploads/
+```
+
+---
+
+## Run it
+
+### Backend
+
 ```bash
 cd backend
 npm install
-# MongoDB را روی سرور داخلی اجرا کنید
-# در .env می‌توانید CORS_ORIGIN را محدود کنید
+```
+
+Create `backend/.env`:
+
+```env
+PORT=5000
+MONGO_URI=mongodb://localhost:27017/signal
+JWT_SECRET=replace-with-a-long-random-secret
+MESSAGE_KEY=replace-with-a-long-random-key
+CORS_ORIGIN=http://localhost
+```
+
+Then:
+
+```bash
 npm start
 ```
 
-### فرانت‌اند
+MongoDB must already be running. On first boot the server seeds the admin account and creates `.message-key` if you did not set `MESSAGE_KEY`.
+
+### Frontend
+
 ```bash
 cd frontend
 flutter pub get
-# در lib/services/api_service.dart آدرس سرور داخلی را تنظیم کنید
 flutter run
 ```
 
-ادمین:
-- Username: keyvan09120212280
-- Password: @@@keyvanmedusa1376A@@@
+Point the client at your server by setting the API base URL in `lib/services/api_service.dart`.
 
-**نکته امنیتی**: چون سرور داخلی است، فایروال را طوری تنظیم کنید که فقط IPهای مجاز دسترسی داشته باشند. توصیه می‌شود پشت reverse proxy با HTTPS قرار گیرد.
-=======
-# Signal
-IRanian Social Media Sample / Working on Iran Access / 
->>>>>>> 0f51dd3d6b2df5ac567d0ec608fde72ac2f6a841
+### Android
+
+```bash
+cd frontend
+flutter create --platforms=android .
+# copy android-icons/mipmap-* into android/app/src/main/res/
+flutter build apk --release
+```
+
+The release APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
+
+---
+
+## Configuration notes
+
+- Change the seeded admin password before any real deployment.
+- Do not commit `.env`, `.message-key`, or `uploads/`.
+- For an intranet, bind the server to the internal interface and restrict `CORS_ORIGIN`.
+- Back up `.message-key`. Without it, stored messages cannot be decrypted.
+
+---
+
+## License
+
+Private project. Add a license here if you intend to share it.
