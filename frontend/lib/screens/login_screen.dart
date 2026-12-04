@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:animated_text_kit/animated_text_kit.dart';
 import '../services/api_service.dart';
 import '../main.dart';
-import '../widgets/signal_mark.dart';
 import '../widgets/signal_toast.dart';
 import '../widgets/raid_fx.dart';
 import 'home_screen.dart';
@@ -60,9 +57,9 @@ class _LoginScreenState extends State<LoginScreen> {
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                const Text('> RAID // SIGNAL NODE', style: TextStyle(color: SignalColors.blue, letterSpacing: 3, fontWeight: FontWeight.w700)),
+                const Text('> SIGNAL NODE', style: TextStyle(color: SignalColors.blue, letterSpacing: 3, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 10),
-                const GlitchText('سیگنال'),
+                const SignalTitle(size: 40),
                 const SizedBox(height: 6),
                 const Text('internal messenger  ·  encrypted channel', style: TextStyle(color: SignalColors.muted, fontSize: 13)),
                 const SizedBox(height: 28),
@@ -70,8 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: const Color(0xCC050505),
-                    border: Border.all(color: SignalColors.blue.withOpacity(0.7)),
-                    boxShadow: [BoxShadow(color: SignalColors.blue.withOpacity(0.25), blurRadius: 24)],
+                    border: Border.all(color: SignalColors.blue.withOpacity(0.45)),
                   ),
                   child: Column(
                     children: [
@@ -97,13 +93,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             backgroundColor: SignalColors.blue,
                             foregroundColor: Colors.black,
                             padding: const EdgeInsets.symmetric(vertical: 15),
-                            elevation: 12,
-                            shadowColor: SignalColors.blue.withOpacity(0.7),
                             shape: const RoundedRectangleBorder(),
                           ),
                           child: _loading
                               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                              : const Text('ENTER NODE', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.4)),
+                              : const Text('ENTER', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.4)),
                         ),
                       ),
                     ],

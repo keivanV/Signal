@@ -16,6 +16,7 @@ import '../widgets/police_bot.dart';
 import '../widgets/name_badge.dart';
 import '../widgets/signal_toast.dart';
 import '../widgets/raid_fx.dart';
+import '../widgets/chat_hue.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -358,7 +359,7 @@ class _HomeScreenState extends State<HomeScreen> {
         appBar: AppBar(
           backgroundColor: const Color(0xEE050505),
           foregroundColor: SignalColors.blue,
-          title: const GlitchText('سیگنال', size: 22),
+          title: const SignalTitle(size: 22),
           actions: [
             IconButton(
               tooltip: 'تم',
@@ -581,7 +582,7 @@ class _ChatTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            decoration: BoxDecoration(border: Border.all(color: SignalColors.blue.withOpacity(0.28))),
+            decoration: BoxDecoration(border: Border.all(color: ChatHue.of(title).withOpacity(0.35))),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             child: Row(
               children: [
@@ -590,7 +591,7 @@ class _ChatTile extends StatelessWidget {
                   height: 52,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: const LinearGradient(colors: [Color(0xFF00FF41), Color(0xFF007A22)]),
+                    gradient: LinearGradient(colors: [ChatHue.of(title), ChatHue.of(title).withOpacity(0.45)]),
                     boxShadow: [
                       BoxShadow(
                         color: SignalColors.blue.withOpacity(0.28),

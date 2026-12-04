@@ -13,6 +13,8 @@ import '../widgets/police_bot.dart';
 import '../widgets/download_fx.dart';
 import '../widgets/name_badge.dart';
 import '../widgets/signal_toast.dart';
+import '../widgets/chat_hue.dart';
+import '../widgets/raid_fx.dart';
 
 class ChatScreen extends StatefulWidget {
   final String otherUsername;
@@ -311,6 +313,12 @@ class _ChatScreenState extends State<ChatScreen> {
         foregroundColor: dark ? Colors.white : SignalColors.lightText,
         elevation: dark ? 0 : 0.5,
         titleSpacing: 0,
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: Center(child: SignalTitle(size: 16)),
+          ),
+        ],
         title: Row(
           children: [
             widget.otherUsername == 'adminBot'
@@ -319,13 +327,14 @@ class _ChatScreenState extends State<ChatScreen> {
               width: 40,
               height: 40,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [Color(0xFF5CC8FF), SignalColors.blueDeep]),
+                color: ChatHue.of(widget.otherUsername).withOpacity(0.2),
+                border: Border.all(color: ChatHue.of(widget.otherUsername)),
               ),
               child: Text(
                       widget.otherUsername.isEmpty ? '?' : widget.otherUsername[0].toUpperCase(),
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                      style: TextStyle(color: ChatHue.of(widget.otherUsername), fontWeight: FontWeight.w800),
                     ),
             ),
             const SizedBox(width: 10),
@@ -360,39 +369,36 @@ class _ChatScreenState extends State<ChatScreen> {
                       final isMe = msg.from == widget.myUsername ||
                           (widget.otherUsername == 'adminBot' && widget.myUsername == 'keyvan09120212280' && msg.from == 'adminBot');
                       final who = msg.ticketUser ?? msg.from;
+                      final hue = ChatHue.of(widget.otherUsername);
                       final bubble = GestureDetector(
                         onLongPress: () => _startReply(msg),
                         onHorizontalDragEnd: (d) {
                           if ((d.primaryVelocity ?? 0).abs() > 180) _startReply(msg);
                         },
                         child: Container(
-                        constraints: const BoxConstraints(maxWidth: 280),
-                        margin: const EdgeInsets.symmetric(vertical: 3),
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        margin: const EdgeInsets.symmetric(vertical: 4),
                         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                         decoration: BoxDecoration(
-                          color: msg.type == 'broadcast'
-                              ? const Color(0xFF3A2A12)
-                              : (isMe ? mine : other),
-                          border: msg.type == 'broadcast' ? Border.all(color: const Color(0xFFFFC14D), width: 1.2) : null,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(16),
-                            topRight: const Radius.circular(16),
-                            bottomLeft: Radius.circular(isMe ? 16 : 4),
-                            bottomRight: Radius.circular(isMe ? 4 : 16),
+                          color: const Color(0xFF101418),
+                          border: Border(
+                            left: BorderSide(color: isMe ? hue : hue.withOpacity(0.45), width: 3),
+                            top: BorderSide(color: hue.withOpacity(0.18)),
+                            right: BorderSide(color: hue.withOpacity(0.18)),
+                            bottom: BorderSide(color: hue.withOpacity(0.18)),
                           ),
-                          boxShadow: dark
-                              ? null
-                              : [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.06),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
+                          boxShadow: [
+                            BoxShadow(color: hue.withOpacity(0.08), blurRadius: 12),
+                          ],
                         ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Text(
+                              isMe ? '// you' : '// ${msg.from}',
+                              style: TextStyle(color: hue, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
                             if (widget.otherUsername == 'adminBot' && widget.myUsername == 'keyvan09120212280')
                               Text(who, style: const TextStyle(color: SignalColors.blue, fontSize: 12, fontWeight: FontWeight.w700)),
                             if (msg.replyText != null && msg.replyText!.isNotEmpty)
@@ -456,7 +462,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             else
                               Text(
                                 msg.content ?? '',
-                                style: TextStyle(color: text, fontSize: 15.5, height: 1.35),
+                                style: TextStyle(color: text, fontSize: 15, height: 1.4, fontFamily: 'monospace'),
                               ),
                             const SizedBox(height: 3),
                             Row(
