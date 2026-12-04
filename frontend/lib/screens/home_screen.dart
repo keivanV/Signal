@@ -1,13 +1,20 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:socket_io_client/socket_io_client.dart' as IO;
 import '../services/api_service.dart';
+import '../services/notify.dart';
 import '../main.dart';
 import 'chat_screen.dart';
 import 'group_chat_screen.dart';
 import 'admin_screen.dart';
 import 'login_screen.dart';
+import 'tickets_screen.dart';
+import '../widgets/police_bot.dart';
+import '../widgets/name_badge.dart';
+import '../widgets/signal_toast.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -23,11 +30,69 @@ class _HomeScreenState extends State<HomeScreen> {
   bool isAdmin = false;
   bool loading = true;
   String _query = '';
+  Map<String, int> _chatUnread = {};
+  Map<String, int> _groupUnread = {};
+  Timer? _badgePoll;
+  IO.Socket? _socket;
 
   @override
   void initState() {
     super.initState();
     _loadData();
+    _loadUnread();
+    _badgePoll = Timer.periodic(const Duration(seconds: 3), (_) => _loadUnread());
+    Notify.init();
+    _listenInbox();
+  }
+
+  void _listenInbox() async {
+    final prefs = await SharedPreferences.getInstance();
+    final me = prefs.getString('username');
+    if (me == null) return;
+    _socket = IO.io(ApiService.baseUrl, <String, dynamic>{
+      'transports': ['websocket', 'polling'],
+      'autoConnect': true,
+      'forceNew': true,
+    });
+    _socket!.onConnect((_) => _socket!.emit('join', me));
+    _socket!.connect();
+    _socket!.on('receive_message', (data) {
+      final from = data['from']?.toString() ?? '';
+      final to = data['to']?.toString() ?? '';
+      final groupId = data['groupId']?.toString();
+      if (from == me) return;
+      final text = (data['content'] ?? data['fileName'] ?? 'پیام جدید').toString();
+      final ticket = to == 'adminBot' || from == 'adminBot';
+      final forMe = to == me || (isAdmin && ticket) || groupId != null;
+      if (!forMe && !isAdmin) return;
+      _ping(ticket && isAdmin ? 'تیکت جدید' : from, text, group: groupId != null && groupId.isNotEmpty);
+      if (groupId != null && groupId.isNotEmpty) {
+        setState(() => _groupUnread[groupId] = (_groupUnread[groupId] ?? 0) + 1);
+      } else if (isAdmin && to == 'adminBot') {
+        setState(() => _chatUnread['adminBot'] = (_chatUnread['adminBot'] ?? 0) + 1);
+      } else if (to == me) {
+        setState(() => _chatUnread[from] = (_chatUnread[from] ?? 0) + 1);
+      }
+    });
+  }
+
+  void _ping(String from, String text, {bool group = false}) {
+    Notify.message(title: group ? 'گروه' : from, body: group ? '$from: $text' : text, id: from.hashCode);
+    if (!mounted) return;
+    SignalToast.show(context, title: group ? 'پیام گروه' : from, body: text);
+  }
+
+  Future<void> _loadUnread() async {
+    try {
+      final data = await ApiService.unreadCounts();
+      final chats = Map<String, dynamic>.from(data['chats'] ?? {});
+      final groups = Map<String, dynamic>.from(data['groups'] ?? {});
+      if (!mounted) return;
+      setState(() {
+        _chatUnread = chats.map((k, v) => MapEntry(k, int.tryParse(v.toString()) ?? 0));
+        _groupUnread = groups.map((k, v) => MapEntry(k, int.tryParse(v.toString()) ?? 0));
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadData() async {
@@ -41,26 +106,78 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => loading = false);
   }
 
-  List<dynamic> get _filteredUsers {
+  List<dynamic> get _people {
     final q = _query.trim().toLowerCase();
     return users.where((u) {
       final name = (u['username'] ?? '').toString();
-      if (name == myUsername) return false;
+      if (name == myUsername || name == 'adminBot') return false;
       if (q.isEmpty) return true;
       return name.toLowerCase().contains(q);
     }).toList();
   }
 
-  void _openChat(String username) {
+  void _openSupport() {
+    if (isAdmin) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const TicketsScreen()));
+    } else {
+      _openChat('adminBot');
+    }
+  }
+
+  Widget _pinnedBot() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+      child: Material(
+        color: const Color(0xFF16324A),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _openSupport,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(
+              children: [
+                const PoliceBotAvatar(size: 52),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('پشتیبانی سیگنال', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                      const SizedBox(height: 3),
+                      Text(
+                        isAdmin ? 'صندوق تیکت‌ها — جواب کاربران' : 'ربات پلیس · تیکت بزن',
+                        style: const TextStyle(color: Color(0xFFB7D7EA), fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.push_pin_rounded, color: Color(0xFFFFC857), size: 18),
+                if ((_chatUnread['adminBot'] ?? 0) > 0) ...[
+                  const SizedBox(width: 6),
+                  _Badge(count: _chatUnread['adminBot']!),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openChat(String username, {bool blueTick = false, String tag = ''}) {
+    setState(() => _chatUnread.remove(username));
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ChatScreen(
           otherUsername: username,
           myUsername: myUsername!,
+          blueTick: blueTick,
+          tag: tag,
         ),
       ),
-    );
+    ).then((_) => _loadUnread());
   }
 
   Future<void> _startNewChat() async {
@@ -127,12 +244,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _toast(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(text),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF243447),
-      ),
+    final denied = text.contains('اجازه') || text.contains('بسته');
+    SignalToast.show(
+      context,
+      title: denied ? 'دسترسی بسته است' : 'سیگنال',
+      body: text.replaceAll('Exception: ', ''),
+      kind: denied ? ToastKind.danger : ToastKind.warning,
     );
   }
 
@@ -221,6 +338,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void dispose() {
+    _badgePoll?.cancel();
+    _socket?.disconnect();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final themeProvider = Provider.of<ThemeProvider>(context);
     final isDark = themeProvider.isDark;
@@ -230,27 +354,30 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Scaffold(
         backgroundColor: isDark ? SignalColors.darkBg : SignalColors.lightBg,
         appBar: AppBar(
-          title: const Text('سیگنال', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
+          backgroundColor: isDark ? SignalColors.darkBar : SignalColors.blue,
+          foregroundColor: Colors.white,
+          iconTheme: const IconThemeData(color: Colors.white),
+          title: const Text('سیگنال', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white)),
           actions: [
             IconButton(
               tooltip: 'تم',
-              icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+              icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: Colors.white),
               onPressed: themeProvider.toggleTheme,
             ),
             IconButton(
               tooltip: 'گروه جدید',
-              icon: const Icon(Icons.group_add_outlined),
+              icon: const Icon(Icons.group_add_outlined, color: Colors.white),
               onPressed: _showCreateGroup,
             ),
             if (isAdmin)
               IconButton(
                 tooltip: 'ادمین',
-                icon: const Icon(Icons.admin_panel_settings_outlined),
+                icon: const Icon(Icons.admin_panel_settings_outlined, color: Colors.white),
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen())),
               ),
             IconButton(
               tooltip: 'خروج',
-              icon: const Icon(Icons.logout),
+              icon: const Icon(Icons.logout, color: Colors.white),
               onPressed: () async {
                 await ApiService.logout();
                 if (mounted) {
@@ -262,7 +389,10 @@ class _HomeScreenState extends State<HomeScreen> {
           bottom: const TabBar(
             indicatorColor: Colors.white,
             indicatorWeight: 3,
-            labelStyle: TextStyle(fontWeight: FontWeight.w700),
+            labelColor: Colors.white,
+            unselectedLabelColor: Color(0xE6FFFFFF),
+            labelStyle: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+            unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w600, color: Color(0xE6FFFFFF)),
             tabs: [
               Tab(text: 'چت‌ها'),
               Tab(text: 'گروه‌ها'),
@@ -313,27 +443,39 @@ class _HomeScreenState extends State<HomeScreen> {
                       Expanded(
                         child: TabBarView(
                           children: [
-                            _filteredUsers.isEmpty
-                                ? const _EmptyState(
-                                    icon: Icons.forum_outlined,
-                                    text: 'چتی نیست\nدکمهٔ پایین را بزن و یوزرنیم را بنویس',
-                                  )
-                                : ListView.builder(
-                                    padding: const EdgeInsets.only(top: 6, bottom: 100),
-                                    itemCount: _filteredUsers.length,
-                                    itemBuilder: (context, index) {
-                                      final user = _filteredUsers[index];
-                                      final name = user['username'] as String;
-                                      final admin = user['isAdmin'] == true;
-                                      return _ChatTile(
-                                        title: name,
-                                        subtitle: admin ? 'ادمین' : 'برای شروع چت ضربه بزن',
-                                        letter: name.isEmpty ? '?' : name[0].toUpperCase(),
-                                        delay: index,
-                                        onTap: () => _openChat(name),
-                                      );
-                                    },
-                                  ),
+                            Column(
+                              children: [
+                                _pinnedBot(),
+                                Expanded(
+                                  child: _people.isEmpty
+                                      ? const _EmptyState(
+                                          icon: Icons.forum_outlined,
+                                          text: 'چتی نیست\nدکمهٔ پایین را بزن و یوزرنیم را بنویس',
+                                        )
+                                      : ListView.builder(
+                                          padding: const EdgeInsets.only(top: 6, bottom: 100),
+                                          itemCount: _people.length,
+                                          itemBuilder: (context, index) {
+                                            final user = _people[index];
+                                            final name = user['username'] as String;
+                                            final admin = user['isAdmin'] == true;
+                                            final tick = user['blueTick'] == true;
+                                            final tag = (user['tag'] ?? '').toString();
+                                            return _ChatTile(
+                                              title: name,
+                                              subtitle: admin ? 'ادمین' : (tag.isNotEmpty ? tag : 'برای شروع چت ضربه بزن'),
+                                              letter: name.isEmpty ? '?' : name[0].toUpperCase(),
+                                              delay: index,
+                                              unread: _chatUnread[name] ?? 0,
+                                              blueTick: tick,
+                                              tag: tag,
+                                              onTap: () => _openChat(name, blueTick: tick, tag: tag),
+                                            );
+                                          },
+                                        ),
+                                ),
+                              ],
+                            ),
                             groups.isEmpty
                                 ? const _EmptyState(
                                     icon: Icons.groups_outlined,
@@ -352,7 +494,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         letter: name.isEmpty ? 'گ' : name[0],
                                         delay: index,
                                         group: true,
+                                        unread: _groupUnread[group['_id'].toString()] ?? 0,
                                         onTap: () {
+                                          setState(() => _groupUnread.remove(group['_id'].toString()));
+                                          ApiService.markGroupRead(group['_id'].toString());
                                           Navigator.push(
                                             context,
                                             MaterialPageRoute(
@@ -403,7 +548,11 @@ class _ChatTile extends StatelessWidget {
   final String subtitle;
   final String letter;
   final int delay;
+  final int unread;
   final bool group;
+  final bool bot;
+  final bool blueTick;
+  final String tag;
   final VoidCallback onTap;
 
   const _ChatTile({
@@ -412,7 +561,11 @@ class _ChatTile extends StatelessWidget {
     required this.letter,
     required this.delay,
     required this.onTap,
+    this.unread = 0,
     this.group = false,
+    this.bot = false,
+    this.blueTick = false,
+    this.tag = '',
   });
 
   @override
@@ -438,9 +591,11 @@ class _ChatTile extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: LinearGradient(
-                      colors: group
-                          ? const [Color(0xFF5B8DEF), Color(0xFF2AABEE)]
-                          : const [Color(0xFF5CC8FF), Color(0xFF1B7FBF)],
+                      colors: bot
+                          ? const [Color(0xFFFFB020), Color(0xFFE85D04)]
+                          : group
+                              ? const [Color(0xFF5B8DEF), Color(0xFF2AABEE)]
+                              : const [Color(0xFF5CC8FF), Color(0xFF1B7FBF)],
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -451,23 +606,23 @@ class _ChatTile extends StatelessWidget {
                     ],
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    letter,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20),
-                  ),
+                  child: bot
+                      ? const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 28)
+                      : Text(
+                          letter,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20),
+                        ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                          color: dark ? Colors.white : SignalColors.lightText,
-                        ),
+                      NameBadge(
+                        name: title,
+                        blueTick: blueTick,
+                        tag: tag,
+                        color: dark ? Colors.white : SignalColors.lightText,
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -479,6 +634,7 @@ class _ChatTile extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (unread > 0) _Badge(count: unread),
               ],
             ),
           ),
@@ -488,6 +644,26 @@ class _ChatTile extends StatelessWidget {
         .fadeIn(delay: (45 * delay).ms, duration: 320.ms)
         .slideX(begin: 0.1, delay: (45 * delay).ms, duration: 360.ms)
         .scale(begin: const Offset(0.97, 0.97), delay: (45 * delay).ms, duration: 360.ms);
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final int count;
+  const _Badge({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = count > 99 ? '99+' : '$count';
+    return Container(
+      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFF2AABEE),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+    );
   }
 }
 

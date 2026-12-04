@@ -1,8 +1,10 @@
 const express = require('express');
 const Group = require('../models/Group');
 const Message = require('../models/Message');
+const User = require('../models/User');
 const { auth, adminAuth } = require('../middleware/auth');
 const { body, validationResult } = require('express-validator');
+const { open } = require('../utils/crypto');
 
 const router = express.Router();
 
@@ -15,6 +17,8 @@ router.post('/', auth, [
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
   try {
+    const me = await User.findOne({ username: req.user.username });
+    if (!me || me.active === false || me.canGroup === false) return res.status(403).json({ error: 'اجازه ساخت گروه نداری' });
     const { name, members } = req.body;
     const group = new Group({
       name,
@@ -46,7 +50,7 @@ router.get('/:groupId/messages', auth, async (req, res) => {
       return res.status(403).json({ error: 'Not a member' });
     }
     const messages = await Message.find({ groupId: req.params.groupId }).sort({ timestamp: 1 });
-    res.json(messages);
+    res.json(messages.map(open));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

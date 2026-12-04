@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
@@ -27,7 +28,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   final _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   List<Message> messages = [];
+  Message? _replyTo;
   late IO.Socket socket;
+  Timer? _poll;
   bool showEmoji = false;
   bool loading = true;
 
@@ -36,24 +39,58 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     super.initState();
     _initSocket();
     _loadMessages();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+    ApiService.markGroupRead(widget.groupId);
   }
 
   void _initSocket() {
     socket = IO.io(ApiService.baseUrl, <String, dynamic>{
-      'transports': ['websocket'],
+      'transports': ['websocket', 'polling'],
       'autoConnect': true,
+      'forceNew': true,
+    });
+    socket.onConnect((_) {
+      socket.emit('join', widget.myUsername);
+      socket.emit('join_group', widget.groupId);
     });
     socket.connect();
-    socket.emit('join', widget.myUsername);
-    socket.emit('join_group', widget.groupId);
 
     socket.on('receive_message', (data) {
-      final msg = Message.fromJson(data);
-      if (msg.groupId == widget.groupId) {
-        setState(() => messages.add(msg));
-        _scrollToBottom();
+      final raw = Map<String, dynamic>.from(data as Map);
+      final msg = Message.fromJson(raw);
+      if (msg.groupId == widget.groupId) _upsert(msg);
+    });
+  }
+
+  void _upsert(Message msg) {
+    final index = messages.indexWhere((m) => m.id.isNotEmpty && m.id == msg.id);
+    setState(() {
+      if (index >= 0) {
+        messages[index] = msg;
+      } else {
+        messages.removeWhere((m) =>
+            m.id.startsWith('local-') && m.from == msg.from && m.content == msg.content);
+        messages.add(msg);
       }
     });
+    _scrollToBottom();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final data = await ApiService.getGroupMessages(widget.groupId);
+      if (!mounted) return;
+      final incoming = data.map((e) => Message.fromJson(Map<String, dynamic>.from(e))).toList();
+      setState(() {
+        final locals = messages.where((m) => m.id.startsWith('local-')).toList();
+        messages = incoming;
+        for (final local in locals) {
+          final echoed = incoming.any((m) => m.from == local.from && m.content == local.content);
+          if (!echoed) messages.add(local);
+        }
+        loading = false;
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadMessages() async {
@@ -81,6 +118,17 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     });
   }
 
+  void _startReply(Message msg) {
+    setState(() => _replyTo = msg);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('ریپلای به ${msg.from}'),
+        duration: const Duration(milliseconds: 900),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   Future<void> _sendMessage({String? content, String type = 'text'}) async {
     if (content == null || content.trim().isEmpty) return;
     final msgData = {
@@ -88,15 +136,32 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       'groupId': widget.groupId,
       'content': content,
       'type': type,
+      if (_replyTo != null) 'replyTo': _replyTo!.id,
+      if (_replyTo != null) 'replyText': _replyTo!.content ?? '',
+      if (_replyTo != null) 'replyFrom': _replyTo!.from,
     };
     socket.emit('send_message', msgData);
+    _upsert(Message(
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+      from: widget.myUsername,
+      groupId: widget.groupId,
+      content: content,
+      type: type,
+      replyText: _replyTo?.content,
+      replyFrom: _replyTo?.from,
+      timestamp: DateTime.now(),
+    ));
     _messageController.clear();
-    setState(() => showEmoji = false);
+    setState(() {
+      showEmoji = false;
+      _replyTo = null;
+    });
   }
 
   @override
   void dispose() {
     socket.disconnect();
+    _poll?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -139,7 +204,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       final isMe = msg.from == widget.myUsername;
                       return Align(
                         alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
+                        child: GestureDetector(
+                          onLongPress: () => _startReply(msg),
+                          onHorizontalDragEnd: (d) {
+                            if ((d.primaryVelocity ?? 0).abs() > 180) _startReply(msg);
+                          },
+                          child: Container(
                           constraints: const BoxConstraints(maxWidth: 280),
                           margin: const EdgeInsets.symmetric(vertical: 3),
                           padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -156,6 +226,24 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(msg.from, style: const TextStyle(fontSize: 12, color: SignalColors.blue, fontWeight: FontWeight.w700)),
+                              if (msg.replyText != null && msg.replyText!.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black26,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: const Border(right: BorderSide(color: SignalColors.blue, width: 3)),
+                                  ),
+                                  child: Text(
+                                    '${msg.replyFrom ?? ''}: ${msg.replyText}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Color(0xFFB7C6D4), fontSize: 12),
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 2),
                               Text(msg.content ?? '', style: const TextStyle(color: Colors.white, fontSize: 15.5)),
                               const SizedBox(height: 3),
@@ -168,7 +256,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                               ),
                             ],
                           ),
-                        ).animate().fadeIn(duration: 180.ms),
+                        ),
+                        ),
                       );
                     },
                   ),
@@ -188,6 +277,21 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     iconColorSelected: SignalColors.blue,
                   ),
                 ),
+              ),
+            ),
+          if (_replyTo != null)
+            Container(
+              color: SignalColors.darkPanel,
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 0),
+              child: Row(
+                children: [
+                  Container(width: 3, height: 36, color: SignalColors.blue),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('${_replyTo!.from}: ${_replyTo!.content ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+                  ),
+                  IconButton(onPressed: () => setState(() => _replyTo = null), icon: const Icon(Icons.close, color: Colors.white70)),
+                ],
               ),
             ),
           Container(

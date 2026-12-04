@@ -14,6 +14,7 @@ const messageRoutes = require('./routes/messages');
 const adminRoutes = require('./routes/admin');
 const groupRoutes = require('./routes/groups');
 const User = require('./models/User');
+const { seal, open } = require('./utils/crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -22,7 +23,7 @@ const server = http.createServer(app);
 app.use(helmet());
 app.use(cors({
   origin: process.env.CORS_ORIGIN || '*', // برای سرور داخلی بهتر است محدود شود
-  methods: ['GET', 'POST', 'PUT', 'DELETE']
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
 }));
 
 const limiter = rateLimit({
@@ -35,6 +36,7 @@ app.use('/api/', limiter);
 const io = new Server(server, {
   cors: { origin: process.env.CORS_ORIGIN || '*', methods: ['GET', 'POST'] }
 });
+app.set('io', io);
 
 app.use(express.json({ limit: '10mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -64,31 +66,106 @@ async function seedAdmin() {
   }
 }
 seedAdmin();
+seedBot();
+
+async function seedBot() {
+  let bot = await User.findOne({ username: 'adminBot' });
+  if (!bot) {
+    const hashed = await bcrypt.hash('bot-cannot-login-9f3a', 12);
+    bot = new User({ username: 'adminBot', password: hashed, isAdmin: false });
+    await bot.save();
+    console.log('Support bot seeded');
+  }
+}
+
+const Group = require('./models/Group');
+
+const ADMIN = 'keyvan09120212280';
+const BOT = 'adminBot';
+
+function payloadOf(msg) {
+  return open(msg);
+}
 
 // Socket.io for real-time (private + groups)
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
   socket.on('join', (username) => {
-    socket.join(username);
+    if (!username) return;
+    socket.join(String(username));
+    socket.data.username = String(username);
     console.log(`${username} joined room`);
   });
 
   socket.on('join_group', (groupId) => {
+    if (!groupId) return;
     socket.join(`group_${groupId}`);
   });
 
   socket.on('send_message', async (data) => {
-    const Message = require('./models/Message');
-    const msg = new Message(data);
-    await msg.save();
+    try {
+      const Message = require('./models/Message');
+      const doc = { ...data };
 
-    if (data.groupId) {
-      io.to(`group_${data.groupId}`).emit('receive_message', msg);
-    } else {
-      io.to(data.to).emit('receive_message', msg);
-      io.to(data.from).emit('receive_message', msg);
+      if (!doc.groupId && doc.to === BOT) {
+        if (doc.from === ADMIN && doc.replyTo) {
+          const original = await Message.findById(doc.replyTo);
+          const target = original?.ticketUser || original?.from;
+          if (target && target !== ADMIN && target !== BOT) {
+            doc.from = BOT;
+            doc.to = target;
+            doc.ticketUser = target;
+          }
+        } else if (doc.from !== ADMIN) {
+          doc.ticketUser = doc.from;
+        }
+      }
+
+      const User = require('./models/User');
+      const sender = await User.findOne({ username: doc.from });
+      if (sender && (sender.active === false || sender.canMessage === false)) {
+        socket.emit('message_error', { error: 'اجازه ارسال پیام نداری' });
+        return;
+      }
+      const msg = new Message(seal(doc));
+      await msg.save();
+      const payload = payloadOf(msg);
+
+      socket.emit('receive_message', payload);
+      io.to(ADMIN).emit('receive_message', payload);
+
+      if (doc.groupId) {
+        io.to(`group_${doc.groupId}`).emit('receive_message', payload);
+        const group = await Group.findById(doc.groupId);
+        if (group) {
+          for (const member of group.members) {
+            io.to(member).emit('receive_message', payload);
+          }
+        }
+      } else {
+        if (payload.to) io.to(String(payload.to)).emit('receive_message', payload);
+        if (payload.from) io.to(String(payload.from)).emit('receive_message', payload);
+        if (payload.to === BOT || payload.from === BOT || doc.to === BOT) {
+          io.to(ADMIN).emit('receive_message', payload);
+          io.to(BOT).emit('receive_message', payload);
+        }
+        io.to('admin_watch').emit('watch_message', payload);
+      }
+    } catch (err) {
+      console.error('send_message failed', err);
+      socket.emit('message_error', { error: err.message });
     }
+  });
+
+  socket.on('typing', (data) => {
+    if (!data || !data.to || !data.from) return;
+    io.to(String(data.to)).emit('typing', data);
+    io.to('admin_watch').emit('watch_typing', data);
+  });
+
+  socket.on('join_watch', (username) => {
+    if (username === ADMIN) socket.join('admin_watch');
   });
 
   socket.on('disconnect', () => {

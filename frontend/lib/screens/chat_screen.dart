@@ -4,15 +4,29 @@ import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
+import 'dart:async';
+import 'dart:io';
 import '../services/api_service.dart';
 import '../models/message.dart';
 import '../main.dart';
+import '../widgets/police_bot.dart';
+import '../widgets/download_fx.dart';
+import '../widgets/name_badge.dart';
+import '../widgets/signal_toast.dart';
 
 class ChatScreen extends StatefulWidget {
   final String otherUsername;
   final String myUsername;
+  final bool blueTick;
+  final String tag;
 
-  const ChatScreen({super.key, required this.otherUsername, required this.myUsername});
+  const ChatScreen({
+    super.key,
+    required this.otherUsername,
+    required this.myUsername,
+    this.blueTick = false,
+    this.tag = '',
+  });
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -23,7 +37,9 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   List<Message> messages = [];
   final Set<String> _seen = {};
+  Message? _replyTo;
   late IO.Socket socket;
+  Timer? _poll;
   bool showEmoji = false;
   bool loading = true;
 
@@ -32,24 +48,101 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _initSocket();
     _loadMessages();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+    ApiService.markRead(widget.otherUsername);
   }
 
   void _initSocket() {
     socket = IO.io(ApiService.baseUrl, <String, dynamic>{
-      'transports': ['websocket'],
+      'transports': ['websocket', 'polling'],
       'autoConnect': true,
+      'forceNew': true,
+    });
+    socket.onConnect((_) {
+      socket.emit('join', widget.myUsername);
     });
     socket.connect();
-    socket.emit('join', widget.myUsername);
+
+    socket.on('messages_read', (data) {
+      final by = data['by']?.toString();
+      if (by == null || by != widget.otherUsername) return;
+      setState(() {
+        messages = messages
+            .map((m) => m.from == widget.myUsername && !m.readBy.contains(by)
+                ? Message(
+                    id: m.id,
+                    from: m.from,
+                    to: m.to,
+                    groupId: m.groupId,
+                    content: m.content,
+                    type: m.type,
+                    fileName: m.fileName,
+                    fileUrl: m.fileUrl,
+                    replyTo: m.replyTo,
+                    replyText: m.replyText,
+                    replyFrom: m.replyFrom,
+                    ticketUser: m.ticketUser,
+                    readBy: [...m.readBy, by],
+                    timestamp: m.timestamp,
+                  )
+                : m)
+            .toList();
+      });
+    });
 
     socket.on('receive_message', (data) {
-      final msg = Message.fromJson(data);
-      if ((msg.from == widget.myUsername && msg.to == widget.otherUsername) ||
-          (msg.from == widget.otherUsername && msg.to == widget.myUsername)) {
-        setState(() => messages.add(msg));
-        _scrollToBottom();
+      final raw = Map<String, dynamic>.from(data as Map);
+      final msg = Message.fromJson(raw);
+      if (_belongsHere(msg)) {
+        _upsert(msg);
+        if (msg.from != widget.myUsername) ApiService.markRead(widget.otherUsername);
       }
     });
+  }
+
+  bool _belongsHere(Message msg) {
+    const bot = 'adminBot';
+    const admin = 'keyvan09120212280';
+    if (widget.otherUsername == bot) {
+      if (widget.myUsername == admin) {
+        return msg.to == bot || msg.from == bot || (msg.ticketUser?.isNotEmpty ?? false);
+      }
+      return (msg.from == widget.myUsername && msg.to == bot) || (msg.from == bot && msg.to == widget.myUsername);
+    }
+    return (msg.from == widget.myUsername && msg.to == widget.otherUsername) ||
+        (msg.from == widget.otherUsername && msg.to == widget.myUsername);
+  }
+
+  void _upsert(Message msg) {
+    final index = messages.indexWhere((m) => m.id.isNotEmpty && m.id == msg.id);
+    setState(() {
+      if (index >= 0) {
+        messages[index] = msg;
+      } else {
+        messages.removeWhere((m) =>
+            m.id.startsWith('local-') && m.from == msg.from && m.content == msg.content);
+        messages.add(msg);
+      }
+    });
+    _scrollToBottom();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final data = await ApiService.getMessages(widget.otherUsername);
+      if (!mounted) return;
+      final incoming = data.map((e) => Message.fromJson(Map<String, dynamic>.from(e))).toList();
+      setState(() {
+        final locals = messages.where((m) => m.id.startsWith('local-')).toList();
+        messages = incoming;
+        for (final local in locals) {
+          final echoed = incoming.any((m) => m.from == local.from && m.content == local.content);
+          if (!echoed) messages.add(local);
+        }
+        loading = false;
+      });
+      ApiService.markRead(widget.otherUsername);
+    } catch (_) {}
   }
 
   Future<void> _loadMessages() async {
@@ -80,6 +173,11 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  void _startReply(Message msg) {
+    setState(() => _replyTo = msg);
+    SignalToast.show(context, title: 'ریپلای', body: 'جواب به ${msg.ticketUser ?? msg.from}', kind: ToastKind.info);
+  }
+
   Future<void> _sendMessage({String? content, String type = 'text'}) async {
     if (content == null || content.trim().isEmpty) return;
     final msgData = {
@@ -87,33 +185,110 @@ class _ChatScreenState extends State<ChatScreen> {
       'to': widget.otherUsername,
       'content': content,
       'type': type,
+      if (_replyTo != null) 'replyTo': _replyTo!.id,
+      if (_replyTo != null) 'replyText': _replyTo!.content ?? _replyTo!.fileName ?? '',
+      if (_replyTo != null) 'replyFrom': _replyTo!.ticketUser ?? _replyTo!.from,
     };
     socket.emit('send_message', msgData);
+    _upsert(Message(
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+      from: widget.myUsername,
+      to: widget.otherUsername,
+      content: content,
+      type: type,
+      replyText: _replyTo?.content ?? _replyTo?.fileName,
+      replyFrom: _replyTo?.ticketUser ?? _replyTo?.from,
+      timestamp: DateTime.now(),
+    ));
     _messageController.clear();
-    setState(() => showEmoji = false);
+    setState(() {
+      showEmoji = false;
+      _replyTo = null;
+    });
+  }
+
+  Future<void> _showTransfer({
+    required String name,
+    required String mode,
+    required Future<void> Function(void Function(double, double) onProgress) work,
+  }) async {
+    final progress = ValueNotifier<double>(0);
+    final speed = ValueNotifier<double>(0);
+    final done = ValueNotifier<bool>(false);
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.transparent,
+      pageBuilder: (_, __, ___) => TransferFx(
+        name: name,
+        mode: mode,
+        progress: progress,
+        speed: speed,
+        done: done,
+      ),
+    );
+    try {
+      await work((p, s) {
+        progress.value = p;
+        speed.value = s;
+      });
+      progress.value = 1;
+      done.value = true;
+      await Future.delayed(const Duration(milliseconds: 1200));
+    } finally {
+      if (mounted) Navigator.of(context, rootNavigator: true).maybePop();
+      progress.dispose();
+      speed.dispose();
+      done.dispose();
+    }
+  }
+
+  Future<void> _downloadFile(Message msg) async {
+    final url = msg.fileUrl;
+    if (url == null || url.isEmpty) {
+      if (mounted) SignalToast.show(context, title: 'فایل نیست', body: 'لینک این فایل موجود نیست', kind: ToastKind.warning);
+      return;
+    }
+    final name = msg.fileName ?? url.split('/').last;
+    List<int>? bytes;
+    try {
+      await _showTransfer(
+        name: name,
+        mode: 'download',
+        work: (onProgress) async {
+          bytes = await ApiService.fastDownload(url, fileName: name, onProgress: onProgress);
+        },
+      );
+      if (bytes == null) return;
+      final savePath = await FilePicker.platform.saveFile(dialogTitle: 'ذخیره فایل', fileName: name);
+      if (savePath == null) return;
+      await File(savePath).writeAsBytes(bytes!);
+    } catch (e) {
+      if (mounted) SignalToast.show(context, title: 'دانلود ناموفق', body: '$e', kind: ToastKind.danger);
+    }
   }
 
   Future<void> _pickFile() async {
     final result = await FilePicker.platform.pickFiles();
-    if (result != null && result.files.single.path != null) {
-      final filePath = result.files.single.path!;
-      final fileName = result.files.single.name;
-      try {
-        await ApiService.uploadFile(widget.otherUsername, filePath, fileName);
-        // After upload, the backend saves message, but for real-time, emit or reload
-        await _loadMessages(); // simple refresh
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فایل ارسال شد')));
-        }
-      } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطا: $e')));
-      }
+    if (result == null || result.files.single.path == null) return;
+    final filePath = result.files.single.path!;
+    final fileName = result.files.single.name;
+    try {
+      await _showTransfer(
+        name: fileName,
+        mode: 'upload',
+        work: (onProgress) => ApiService.uploadFile(widget.otherUsername, filePath, fileName, onProgress: onProgress),
+      );
+      await _loadMessages();
+    } catch (e) {
+      if (mounted) SignalToast.show(context, title: 'ارسال ناموفق', body: '$e', kind: ToastKind.danger);
     }
   }
 
   @override
   void dispose() {
     socket.disconnect();
+    _poll?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -138,7 +313,9 @@ class _ChatScreenState extends State<ChatScreen> {
         titleSpacing: 0,
         title: Row(
           children: [
-            Container(
+            widget.otherUsername == 'adminBot'
+                ? const PoliceBotAvatar(size: 40)
+                : Container(
               width: 40,
               height: 40,
               alignment: Alignment.center,
@@ -147,16 +324,23 @@ class _ChatScreenState extends State<ChatScreen> {
                 gradient: LinearGradient(colors: [Color(0xFF5CC8FF), SignalColors.blueDeep]),
               ),
               child: Text(
-                widget.otherUsername.isEmpty ? '?' : widget.otherUsername[0].toUpperCase(),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-              ),
+                      widget.otherUsername.isEmpty ? '?' : widget.otherUsername[0].toUpperCase(),
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                    ),
             ),
             const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(widget.otherUsername, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: text)),
-                const Text('آنلاین', style: TextStyle(color: SignalColors.blue, fontSize: 12)),
+                widget.otherUsername == 'adminBot'
+                    ? Text('پشتیبانی سیگنال', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: text))
+                    : NameBadge(name: widget.otherUsername, blueTick: widget.blueTick, tag: widget.tag, color: text),
+                Text(
+                  widget.otherUsername == 'adminBot'
+                      ? (widget.myUsername == 'keyvan09120212280' ? 'صندوق تیکت‌ها' : 'پشتیبانی')
+                      : 'آنلاین',
+                  style: const TextStyle(color: SignalColors.blue, fontSize: 12),
+                ),
               ],
             ),
           ],
@@ -173,15 +357,23 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final msg = messages[index];
-                      final isMe = msg.from == widget.myUsername;
-                      final key = msg.id.isEmpty ? '${msg.timestamp.toIso8601String()}-$index' : msg.id;
-                      final fresh = _seen.add(key);
-                      final bubble = Container(
+                      final isMe = msg.from == widget.myUsername ||
+                          (widget.otherUsername == 'adminBot' && widget.myUsername == 'keyvan09120212280' && msg.from == 'adminBot');
+                      final who = msg.ticketUser ?? msg.from;
+                      final bubble = GestureDetector(
+                        onLongPress: () => _startReply(msg),
+                        onHorizontalDragEnd: (d) {
+                          if ((d.primaryVelocity ?? 0).abs() > 180) _startReply(msg);
+                        },
+                        child: Container(
                         constraints: const BoxConstraints(maxWidth: 280),
                         margin: const EdgeInsets.symmetric(vertical: 3),
                         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                         decoration: BoxDecoration(
-                          color: isMe ? mine : other,
+                          color: msg.type == 'broadcast'
+                              ? const Color(0xFF3A2A12)
+                              : (isMe ? mine : other),
+                          border: msg.type == 'broadcast' ? Border.all(color: const Color(0xFFFFC14D), width: 1.2) : null,
                           borderRadius: BorderRadius.only(
                             topLeft: const Radius.circular(16),
                             topRight: const Radius.circular(16),
@@ -201,30 +393,121 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
+                            if (widget.otherUsername == 'adminBot' && widget.myUsername == 'keyvan09120212280')
+                              Text(who, style: const TextStyle(color: SignalColors.blue, fontSize: 12, fontWeight: FontWeight.w700)),
+                            if (msg.replyText != null && msg.replyText!.isNotEmpty)
+                              Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: const Border(right: BorderSide(color: SignalColors.blue, width: 3)),
+                                ),
+                                child: Text(
+                                  '${msg.replyFrom ?? ''}: ${msg.replyText}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: text.withOpacity(0.8), fontSize: 12),
+                                ),
+                              ),
+                            if (msg.type == 'broadcast')
+                              Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(colors: [Color(0xFFFFC14D), Color(0xFFE07A00)]),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.campaign_rounded, color: Colors.white, size: 14),
+                                    SizedBox(width: 4),
+                                    Text('پیام رسمی ادمین', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                                  ],
+                                ),
+                              ),
                             if (msg.type == 'file')
-                              Text('📎 ${msg.fileName ?? "فایل"}', style: TextStyle(color: text))
+                              InkWell(
+                                onTap: () => _downloadFile(msg),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.insert_drive_file_rounded, color: SignalColors.blue, size: 22),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          msg.fileName ?? 'فایل',
+                                          style: TextStyle(color: text, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(Icons.download_rounded, color: dark ? Colors.white70 : SignalColors.blue, size: 20),
+                                    ],
+                                  ),
+                                ),
+                              )
                             else
                               Text(
                                 msg.content ?? '',
                                 style: TextStyle(color: text, fontSize: 15.5, height: 1.35),
                               ),
                             const SizedBox(height: 3),
-                            Text(
-                              DateFormat('HH:mm').format(msg.timestamp),
-                              style: TextStyle(color: time, fontSize: 11),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  DateFormat('HH:mm').format(msg.timestamp),
+                                  style: TextStyle(color: time, fontSize: 11),
+                                ),
+                                if (isMe) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    msg.readBy.contains(widget.otherUsername) ? Icons.done_all_rounded : Icons.done_rounded,
+                                    size: 15,
+                                    color: msg.readBy.contains(widget.otherUsername) ? const Color(0xFF53BDEB) : time,
+                                  ),
+                                ],
+                              ],
                             ),
                           ],
                         ),
+                      ),
                       );
+                      final key = msg.id.isEmpty ? '${msg.timestamp.toIso8601String()}-$index' : msg.id;
+                      final fresh = _seen.add(key);
                       return Align(
                         alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                        child: fresh
-                            ? bubble
-                                .animate()
-                                .fadeIn(duration: 220.ms)
-                                .slideY(begin: 0.25, duration: 280.ms, curve: Curves.easeOutCubic)
-                                .scale(begin: const Offset(0.92, 0.92), duration: 280.ms, curve: Curves.easeOutBack)
-                            : bubble,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!isMe)
+                              IconButton(
+                                tooltip: 'ریپلای',
+                                onPressed: () => _startReply(msg),
+                                icon: const Icon(Icons.reply_rounded, size: 18, color: SignalColors.muted),
+                              ),
+                            fresh
+                                ? bubble
+                                    .animate()
+                                    .fadeIn(duration: 220.ms)
+                                    .slideY(begin: 0.25, duration: 280.ms, curve: Curves.easeOutCubic)
+                                    .scale(begin: const Offset(0.92, 0.92), duration: 280.ms, curve: Curves.easeOutBack)
+                                : bubble,
+                            if (isMe)
+                              IconButton(
+                                tooltip: 'ریپلای',
+                                onPressed: () => _startReply(msg),
+                                icon: const Icon(Icons.reply_rounded, size: 18, color: SignalColors.muted),
+                              ),
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -254,6 +537,28 @@ class _ChatScreenState extends State<ChatScreen> {
                     buttonIconColor: SignalColors.blue,
                   ),
                 ),
+              ),
+            ),
+          if (_replyTo != null)
+            Container(
+              width: double.infinity,
+              color: panel,
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 0),
+              child: Row(
+                children: [
+                  Container(width: 3, height: 36, color: SignalColors.blue),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_replyTo!.ticketUser ?? _replyTo!.from, style: const TextStyle(color: SignalColors.blue, fontWeight: FontWeight.w700, fontSize: 12)),
+                        Text(_replyTo!.content ?? _replyTo!.fileName ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: text, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                  IconButton(onPressed: () => setState(() => _replyTo = null), icon: Icon(Icons.close, color: dark ? Colors.white70 : SignalColors.lightMuted)),
+                ],
               ),
             ),
           Container(
@@ -286,6 +591,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     ),
+                    onChanged: (v) {
+                      socket.emit('typing', {'from': widget.myUsername, 'to': widget.otherUsername});
+                    },
                     onSubmitted: (v) => _sendMessage(content: v),
                   ),
                 ),

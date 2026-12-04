@@ -4,6 +4,7 @@ import 'package:animated_text_kit/animated_text_kit.dart';
 import '../services/api_service.dart';
 import '../main.dart';
 import '../widgets/signal_mark.dart';
+import '../widgets/signal_toast.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -37,7 +38,12 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       }
     } catch (e) {
-      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+      final raw = e.toString().replaceAll('Exception: ', '');
+      final blocked = raw.contains('بسته') || raw.contains('403');
+      final title = blocked ? 'حساب بسته شده' : 'ورود ناموفق';
+      final body = blocked ? 'ادمین دسترسی این حساب را بسته است.' : 'نام کاربری یا رمز اشتباه است.';
+      setState(() => _error = title);
+      if (mounted) SignalToast.show(context, title: title, body: body, kind: blocked ? ToastKind.danger : ToastKind.warning);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -107,7 +113,13 @@ class _LoginScreenState extends State<LoginScreen> {
                           _buildTextField(_passwordController, 'رمز عبور', Icons.lock_outline, obscure: true),
                           if (_error != null) ...[
                             const SizedBox(height: 12),
-                            Text(_error!, style: const TextStyle(color: Color(0xFFFF6B6B))),
+                            StatusCard(
+                              title: _error!,
+                              body: _error == 'حساب بسته شده'
+                                  ? 'ادمین دسترسی این حساب را بسته است.'
+                                  : 'نام کاربری یا رمز را دوباره بررسی کن.',
+                              kind: _error == 'حساب بسته شده' ? ToastKind.danger : ToastKind.warning,
+                            ),
                           ],
                           const SizedBox(height: 16),
                           SizedBox(

@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   emoji_picker_flutter
+  local_notifier
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

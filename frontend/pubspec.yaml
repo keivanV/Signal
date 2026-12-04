@@ -20,6 +20,7 @@ dependencies:
   glassmorphism: ^3.0.0
   intl: ^0.19.0
   flutter_local_notifications: ^17.2.1
+  local_notifier: ^0.1.6
 
 dev_dependencies:
   flutter_test:
@@ -28,3 +29,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/spam_bot.png

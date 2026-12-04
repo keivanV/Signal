@@ -18,7 +18,7 @@ class _SignalMarkState extends State<SignalMark> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _spin = AnimationController(vsync: this, duration: const Duration(seconds: 8))..repeat();
-    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat(reverse: true);
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
   }
 
   @override
@@ -37,7 +37,8 @@ class _SignalMarkState extends State<SignalMark> with TickerProviderStateMixin {
         animation: Listenable.merge([_spin, _pulse]),
         builder: (context, _) {
           final t = _spin.value;
-          final p = _pulse.value;
+          // CSS-style multi-stop: 0 → 0.5 grow, 0.5 → 1 shrink
+          final p = _pulse.value < 0.5 ? _pulse.value * 2 : (1 - _pulse.value) * 2;
           return CustomPaint(
             painter: _MarkPainter(spin: t, pulse: p),
             child: Center(

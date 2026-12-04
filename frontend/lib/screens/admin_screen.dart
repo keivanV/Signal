@@ -4,6 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../main.dart';
 import '../services/api_service.dart';
+import '../widgets/name_badge.dart';
+import 'live_watch_screen.dart';
+import 'history_screen.dart';
+import 'access_screen.dart';
 
 class AdminScreen extends StatefulWidget {
   const AdminScreen({super.key});
@@ -15,6 +19,8 @@ class AdminScreen extends StatefulWidget {
 class _AdminScreenState extends State<AdminScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _broadcastController = TextEditingController();
+  bool broadcasting = false;
   List<dynamic> users = [];
   bool loading = true;
   bool creating = false;
@@ -31,7 +37,7 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _loadUsers() async {
     setState(() => loading = true);
     try {
-      users = await ApiService.getAllUsers();
+      users = await ApiService.getAdminUsers();
     } catch (_) {}
     if (mounted) setState(() => loading = false);
   }
@@ -54,6 +60,63 @@ class _AdminScreenState extends State<AdminScreen> {
       _toast(e.toString().replaceAll('Exception: ', ''));
     } finally {
       if (mounted) setState(() => creating = false);
+    }
+  }
+
+  Future<void> _toggleTick(String username, bool value) async {
+    try {
+      await ApiService.setBadge(username, blueTick: value);
+      _toast(value ? 'تیک آبی داده شد' : 'تیک آبی برداشته شد');
+      await _loadUsers();
+    } catch (e) {
+      _toast(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  Future<void> _editTag(String username, String current) async {
+    final controller = TextEditingController(text: current);
+    final tag = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF17212B),
+        title: const Text('تگ کاربر', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(hintText: 'مثلاً scammer یا VIP', hintStyle: TextStyle(color: SignalColors.muted)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('پاک کردن')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('ثبت')),
+        ],
+      ),
+    );
+    if (tag == null) return;
+    try {
+      await ApiService.setBadge(username, tag: tag);
+      _toast(tag.isEmpty ? 'تگ پاک شد' : 'تگ ثبت شد');
+      await _loadUsers();
+    } catch (e) {
+      _toast(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  Future<void> _broadcast() async {
+    final text = _broadcastController.text.trim();
+    if (text.isEmpty) {
+      _toast('متن پیام همگانی را بنویس');
+      return;
+    }
+    setState(() => broadcasting = true);
+    try {
+      final sent = await ApiService.broadcast(text);
+      _broadcastController.clear();
+      _toast('برای $sent کاربر ارسال شد');
+    } catch (e) {
+      _toast(e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => broadcasting = false);
     }
   }
 
@@ -157,6 +220,142 @@ class _AdminScreenState extends State<AdminScreen> {
                                 children: [
                                   const Row(
                                     children: [
+                                      Icon(Icons.visibility_rounded, color: SignalColors.blue),
+                                      SizedBox(width: 8),
+                                      Text('دیده‌بان زنده', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'ببین الان کی با کی چت می‌کند و وارد اتاقشان شو. سین ثبت نمی‌شود.',
+                                    style: TextStyle(color: SignalColors.muted, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveWatchScreen())),
+                                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1B6FD6)),
+                                      icon: const Icon(Icons.sensors_rounded),
+                                      label: const Text('ورود به دیده‌بان'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            _Glass(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.history_rounded, color: SignalColors.blue),
+                                      SizedBox(width: 8),
+                                      Text('تاریخچه کامل', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'از اول تا آخر: هر چت، فایل، گروه و کاری که هر کاربر کرده.',
+                                    style: TextStyle(color: SignalColors.muted, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen())),
+                                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1B6FD6)),
+                                      icon: const Icon(Icons.manage_search_rounded),
+                                      label: const Text('بررسی تاریخچه'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            _Glass(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.admin_panel_settings_rounded, color: SignalColors.blue),
+                                      SizedBox(width: 8),
+                                      Text('مدیریت دسترسی', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'حساب را ببند، پیام و فایل و گروه را محدود کن، یا رمز را عوض کن.',
+                                    style: TextStyle(color: SignalColors.muted, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccessScreen())),
+                                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1B6FD6)),
+                                      icon: const Icon(Icons.tune_rounded),
+                                      label: const Text('تنظیم دسترسی‌ها'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            _Glass(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.campaign_rounded, color: SignalColors.blue),
+                                      SizedBox(width: 8),
+                                      Text('ارسال همگانی', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'این پیام با قالب رسمی ادمین برای همه می‌رود و از طرف خود ادمین دیده می‌شود.',
+                                    style: TextStyle(color: SignalColors.muted, fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextField(
+                                    controller: _broadcastController,
+                                    minLines: 2,
+                                    maxLines: 4,
+                                    style: const TextStyle(color: Colors.white),
+                                    decoration: InputDecoration(
+                                      hintText: 'متن پیام همگانی...',
+                                      hintStyle: const TextStyle(color: SignalColors.muted),
+                                      filled: true,
+                                      fillColor: const Color(0xFF0E1621),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      onPressed: broadcasting ? null : _broadcast,
+                                      style: FilledButton.styleFrom(backgroundColor: SignalColors.blue),
+                                      icon: broadcasting
+                                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                          : const Icon(Icons.send_rounded),
+                                      label: Text(broadcasting ? 'در حال ارسال...' : 'ارسال به همه'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            _Glass(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    children: [
                                       Icon(Icons.person_add_alt_1_rounded, color: SignalColors.blue),
                                       SizedBox(width: 8),
                                       Text(
@@ -240,6 +439,8 @@ class _AdminScreenState extends State<AdminScreen> {
                                 final u = users[i];
                                 final name = (u['username'] ?? '').toString();
                                 final admin = u['isAdmin'] == true;
+                                final tick = u['blueTick'] == true;
+                                final tag = (u['tag'] ?? '').toString();
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 10),
                                   child: _Glass(
@@ -274,14 +475,7 @@ class _AdminScreenState extends State<AdminScreen> {
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Text(
-                                                name,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 15.5,
-                                                ),
-                                              ),
+                                              NameBadge(name: name, blueTick: tick, tag: tag, size: 15.5),
                                               const SizedBox(height: 3),
                                               Text(
                                                 admin ? 'دسترسی کامل به همهٔ چت‌ها' : 'کاربر عادی',
@@ -306,6 +500,16 @@ class _AdminScreenState extends State<AdminScreen> {
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
+                                        ),
+                                        IconButton(
+                                          tooltip: tick ? 'گرفتن تیک آبی' : 'دادن تیک آبی',
+                                          onPressed: () => _toggleTick(name, !tick),
+                                          icon: Icon(Icons.verified_rounded, color: tick ? const Color(0xFF53BDEB) : SignalColors.muted),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'تگ',
+                                          onPressed: () => _editTag(name, tag),
+                                          icon: const Icon(Icons.sell_outlined, color: SignalColors.blue),
                                         ),
                                       ],
                                     ),

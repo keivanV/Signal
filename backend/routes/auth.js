@@ -12,6 +12,7 @@ router.post('/login', async (req, res) => {
     const { username, password } = req.body;
     const user = await User.findOne({ username });
     if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+    if (user.active === false) return res.status(403).json({ error: 'حساب توسط ادمین بسته شده' });
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(401).json({ error: 'Invalid credentials' });
@@ -31,7 +32,7 @@ router.post('/login', async (req, res) => {
 // List users for chat (non-admin can see usernames)
 router.get('/users', async (req, res) => {
   try {
-    const users = await User.find({}, 'username isAdmin');
+    const users = await User.find({}, 'username isAdmin blueTick tag active');
     res.json(users);
   } catch (err) {
     res.status(500).json({ error: err.message });
